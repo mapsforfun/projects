@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="sr-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Projects</title>
+<meta name="description" content="Galerija interaktivnih Leaflet mapa.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#170b10);--ink:light-dark(#23070f,#fbeaee);--soft:light-dark(#6d4a54,#c9a5af);--line:light-dark(#e6d3d8,#43222d);--red:#b3123a;--acc:light-dark(#b3123a,#ff8aa3)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif}
+a{color:var(--acc)}
+:focus-visible{outline:3px solid #19b5c4;outline-offset:2px}
+header{position:relative;background:var(--red);color:#fff;overflow:hidden}
+header svg{display:block;width:100%;height:clamp(190px,34vw,360px)}
+.top{padding:26px max(5vw,16px) 28px;display:flex;flex-wrap:wrap;gap:14px 40px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(34px,6vw,52px);line-height:1.05;margin:0;font-weight:800}
+.top p{margin:8px 0 0}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:0;border-radius:4px;background:#fff;color:#8a0c2b;font:600 16px Archivo,system-ui,sans-serif;text-decoration:none;cursor:pointer}
+main{max-width:1240px;margin:auto;padding:28px 16px 64px}
+#trazi{width:100%;max-width:420px;height:46px;padding:0 14px;font:16px Archivo,system-ui,sans-serif;border:1px solid var(--soft);border-radius:4px;background:var(--bg);color:var(--ink)}
+#lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:30px 24px;margin-top:26px}
+.k{display:block;color:inherit;text-decoration:none}
+.k div{position:relative;aspect-ratio:16/10;overflow:hidden;border-radius:4px;background:var(--line)}
+.k iframe{position:absolute;inset:0;width:200%;height:200%;border:0;transform:scale(.5);transform-origin:0 0;pointer-events:none}
+.k img{width:100%;height:100%;object-fit:cover;display:block}
+.k h2{font-size:20px;line-height:1.25;margin:12px 0 0;overflow-wrap:anywhere}
+.k:hover h2{text-decoration:underline}
+.k small{font-size:14px;color:var(--soft)}
+#poruka{margin-top:26px;max-width:65ch}
+#pregled{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--bg);z-index:9}
+#pregled nav{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px max(12px,env(safe-area-inset-left));background:var(--red);color:#fff}
+#pregled strong{flex:1 1 140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pregled .btn{padding:0 12px;font-size:15px}
+#pregled iframe{flex:1;width:100%;border:0;background:#fff}
+</style>
+</head>
+<body>
+<div id="sajt">
+<header>
+<svg id="slika" viewBox="0 0 1200 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+<div class="top"><div><h1 id="ime">Projects</h1><p id="opis"></p></div><a class="btn" id="dodaj" target="_blank" rel="noopener" hidden>Dodaj mapu</a></div>
+</header>
+<main>
+<input id="trazi" type="search" placeholder="Pretraži mape" aria-label="Pretraži mape">
+<div id="lista"></div>
+<p id="poruka" role="status">Učitavam mape…</p>
+</main>
+</div>
+<div id="pregled" hidden>
+<nav><a class="btn" href="#">Nazad</a><strong id="naziv"></strong><button class="btn" id="link">Kopiraj link</button><a class="btn" id="ceo" target="_blank" rel="noopener">Otvori zasebno</a></nav>
+<iframe id="mapa" title="Mapa" allow="geolocation; fullscreen" allowfullscreen></iframe>
+</div>
+<script>
+// ===== OVDE MENJAŠ PODEŠAVANJA =====
+const NASLOV = 'Projects';
+const OPIS   = 'Interaktivne mape napravljene u Leafletu.';
+// Popuni samo ako koristiš sopstveni domen; na github.io adresi se prepoznaje samo.
+const KORISNIK = '';
+const REPO     = '';
+// ===================================
+{
+const $=i=>document.getElementById(i);
+$('ime').textContent=document.title=NASLOV; $('opis').textContent=OPIS;
+
+// Zaglavlje: njive i reka u lažnim bojama (kao Landsat 5-4-3 / infracrveni kompozit)
+{ let s=7; const r=()=>(s=s*16807%2147483647)/2147483647;
+  const b=['#d81e4a','#c2163f','#ef5673','#a00f33','#f58a9b','#7fb9bd','#d9c3b4','#e33a5c','#8d0d2c','#5a99a3'];
+  let o='<rect width="1200" height="360" fill="#c2163f"/><g transform="rotate(-14 600 180)">';
+  for(let y=-200;y<560;y+=62)for(let x=-120-r()*60;x<1320;){const w=22+r()*88;o+=`<rect x="${x|0}" y="${y}" width="${w-2|0}" height="59" fill="${b[r()*b.length|0]}"/>`;x+=w}
+  o+='</g>'; const reka='M-20 70C150 10 210 210 360 190S520 40 660 110 760 330 930 270 1060 120 1230 170';
+  o+=`<path d="${reka}" fill="none" stroke="#8d0d2c" stroke-width="66"/><path d="${reka}" fill="none" stroke="#0c2f45" stroke-width="36"/><path d="${reka}" transform="translate(0 -9)" fill="none" stroke="#1d5870" stroke-width="7"/>`;
+  $('slika').innerHTML=o; }
+
+const gh=location.hostname.endsWith('.github.io');
+const user=KORISNIK||(gh?location.hostname.split('.')[0]:'');
+const repo=REPO||(gh?(location.pathname.split('/').filter(x=>x&&!x.endsWith('.html'))[0]||location.hostname):'');
+const api=`https://api.github.com/repos/${user}/${repo}/contents/mape`;
+let mape=[], zadnji='';
+
+const slug=t=>t.toLowerCase().replace(/đ/g,'dj').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'mapa';
+function sredi(stavke){
+  const slike={}, put=n=>'mape/'+encodeURIComponent(n), vidjeno={};
+  for(const f of stavke){const m=f.name.match(/^(.*)\.(jpe?g|png|webp)$/i); if(m)slike[m[1]]=put(f.name)}
+  return stavke.filter(f=>f.type==='dir'||/\.html?$/i.test(f.name)).map(f=>{
+    const osnova=f.type==='dir'?f.name:f.name.replace(/\.html?$/i,'');
+    const d=osnova.match(/^(\d{4})-(\d\d)-(\d\d)[ _-]+(.+)$/);
+    const naziv=(d?d[4]:osnova).replace(/_/g,' ');
+    let id=slug(osnova); vidjeno[id]=(vidjeno[id]||0)+1; if(vidjeno[id]>1)id+='-'+vidjeno[id];
+    return {id,naziv,datum:d?`${+d[3]}. ${+d[2]}. ${d[1]}.`:'',red:d?d[1]+d[2]+d[3]:'',url:put(f.name)+(f.type==='dir'?'/index.html':''),slika:slike[osnova]};
+  }).sort((a,b)=>b.red.localeCompare(a.red)||a.naziv.localeCompare(b.naziv,'sr-Latn'));
+}
+function crtaj(){
+  const q=slug($('trazi').value), l=$('lista'), v=$('trazi').value.trim()?mape.filter(m=>slug(m.naziv).includes(q)):mape;
+  l.replaceChildren(...v.map(m=>{
+    const a=document.createElement('a'),d=document.createElement('div'),h=document.createElement('h2'),s=document.createElement('small');
+    a.className='k';a.href='#'+m.id;h.textContent=m.naziv;s.textContent=m.datum;
+    const p=document.createElement(m.slika?'img':'iframe');p.loading='lazy';p.src=m.slika||m.url;
+    if(m.slika)p.alt='';else{p.tabIndex=-1;p.title=m.naziv;p.setAttribute('aria-hidden','true')}
+    d.append(p);a.append(d,h,s);return a}));
+  $('poruka').textContent=v.length?'':mape.length?'Nema mape sa tim nazivom.':'Još nema mapa. Ubaci HTML fajl u folder „mape“.';
+}
+function ruta(){
+  const m=mape.find(x=>x.id===location.hash.slice(1));
+  $('pregled').hidden=!m; $('sajt').hidden=!!m; document.title=m?m.naziv+' – '+NASLOV:NASLOV;
+  if(m){$('naziv').textContent=m.naziv;$('ceo').href=m.url;if(zadnji!==m.url)$('mapa').src=zadnji=m.url}
+  else if(zadnji){zadnji='';$('mapa').src='about:blank'}
+}
+$('trazi').oninput=crtaj; addEventListener('hashchange',ruta);
+$('link').onclick=async()=>{let t='Kopirano';try{await navigator.clipboard.writeText(location.href)}catch{t='Kopiraj iz adrese'}$('link').textContent=t;setTimeout(()=>$('link').textContent='Kopiraj link',1800)};
+
+(async()=>{
+  if(!user||!repo){mape=sredi([{name:'Primer - gradovi Vojvodine.html',type:'file'}]);crtaj();ruta();
+    $('poruka').textContent='Ovo je lokalni pregled sa primerom. Sve tvoje mape pojaviće se kad sajt bude na GitHub Pages.';return}
+  $('dodaj').href=`https://github.com/${user}/${repo}/upload/main/mape`;$('dodaj').hidden=false;
+  const kljuc='mape:'+user+'/'+repo; let podaci,greska='';
+  try{const o=await fetch(api);if(!o.ok)throw o.status;podaci=await o.json();try{localStorage.setItem(kljuc,JSON.stringify(podaci.map(({name,type})=>({name,type}))))}catch{}}
+  catch(e){greska=e;try{podaci=JSON.parse(localStorage.getItem(kljuc))}catch{}}
+  if(podaci){mape=sredi(podaci);crtaj();ruta()}
+  else $('poruka').textContent=greska===404?'Ne vidim folder „mape“. Proveri da li postoji i da li je repozitorijum javan (Public).':'Spisak mapa trenutno ne može da se učita. Probaj ponovo malo kasnije.';
+})();
+}
+</script>
+</body>
+</html>

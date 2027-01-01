@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="sr-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gradovi Vojvodine</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>html,body,#map{height:100%;margin:0}</style></head><body><div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map=L.map('map').setView([45.45,20.05],8);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+[['Novi Sad',45.267,19.833],['Subotica',46.100,19.667],['Zrenjanin',45.383,20.390],['Pančevo',44.871,20.640],['Sombor',45.774,19.112],['Kikinda',45.829,20.465],['Sremska Mitrovica',44.970,19.610],['Vršac',45.120,21.303]]
+.forEach(([n,a,b])=>L.circleMarker([a,b],{radius:8,color:'#fff',weight:2,fillColor:'#b3123a',fillOpacity:1}).addTo(map).bindPopup(n));
+</script></body></html>
