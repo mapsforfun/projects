@@ -77,14 +77,14 @@ input:checked + .slider:before { transform: translateX(20px); }
 .arrow.collapsed { transform: rotate(-90deg); }
 .legend-content.collapsed, .opacity-wrap.collapsed { display:none; }
 
-.hover-popup .leaflet-popup-content { text-align: center; }
-.hover-popup .leaflet-popup-content-wrapper {
-  background-color: white;
-  border: 1px solid gray;
-  padding: 6px 8px;
-  border-radius: 6px;
-  font-size: 12px;
+#hover-value, #loading {
+  position: fixed; z-index: 1500; pointer-events: none;
+  background: white; border: 1px solid gray; border-radius: 6px;
+  padding: 6px 10px; font: 12px/1.4 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  text-align: center; white-space: nowrap;
 }
+#hover-value { left: 0; top: 0; display: none; will-change: transform; }
+#loading { left: 50%; bottom: 24px; transform: translateX(-50%); font-size: 14px; }
 
 #err {
   position: fixed; left: 8px; bottom: 8px; z-index: 2000;
@@ -178,14 +178,14 @@ input:checked + .slider:before { transform: translateX(20px); }
   </div>
 </div>
 
+<div id="loading">Loading raster…</div>
+<div id="hover-value"></div>
 <div id="err"></div>
 
 <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/leaflet-geometryutil" crossorigin="anonymous"></script>
-<script src="https://unpkg.com/geotiff/dist-browser/geotiff.browser.min.js" crossorigin="anonymous"></script>
-<script src="https://unpkg.com/georaster" crossorigin="anonymous"></script>
-<script src="https://unpkg.com/georaster-layer-for-leaflet" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/georaster@1.6.0" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/proj4/dist/proj4.js" crossorigin="anonymous"></script>
 
 <script>
@@ -234,15 +234,11 @@ window.onerror = function(msg, src, line, col, err) {
     {min:0.7, max:1.0, color:'#006837', label:'Dense vegetation'}
   ];
 
-  // Shared parsed raster + one GeoRasterLayer PER BIN (instant show/hide,
-  // no pixel-by-pixel redraw on toggle - same pattern as the Google basemaps).
-  // The raster fetch/parse runs in the background and does NOT block the
-  // checkboxes: they appear immediately, and a bin checked before the raster
-  // is ready is simply queued and applied the moment it loads.
+  // One canvas layer draws all checked classes at once. Each tile is written
+  // directly into an image buffer, so toggling and panning stay fast.
   let sharedGeoraster;
-  const layerByLabel = {};
   let currentOpacity = 0.7;
-  const pendingChecked = new Set();
+  const visibleBins = new Set(); // labels of the checked classes
 
   // The raster's xmin/ymax/pixelWidth/pixelHeight are in the GeoTIFF's OWN
   // coordinate system, which is often NOT plain lat/lng (e.g. a UTM grid in
@@ -278,36 +274,94 @@ window.onerror = function(msg, src, line, col, err) {
     return proj4('EPSG:4326', rasterProjDef, [lng, lat]);
   }
 
-  function getOrCreateLayer(label){
-    if(layerByLabel[label]) return layerByLabel[label];
-    if(!sharedGeoraster) return null;
-    const bin = nbrBins.find(b=>b.label===label);
-    const layer = new GeoRasterLayer({
-      georaster: sharedGeoraster,
-      opacity: currentOpacity,
-      resolution:256,
-      pane:'rastersPane',
-      pixelValuesToColorFn: values => {
-        const val = values[0];
-        if(val===null||val===undefined||val===sharedGeoraster.noDataValue) return 'rgba(0,0,0,0)';
-        return (val>=bin.min && val<bin.max) ? bin.color : 'rgba(0,0,0,0)';
+  const binColors = nbrBins.map(b => {
+    const n = parseInt(b.color.slice(1), 16);
+    return [n >> 16, n >> 8 & 255, n & 255];
+  });
+
+  function binIndex(val){
+    for(let i = 0; i < nbrBins.length; i++) if(val >= nbrBins[i].min && val < nbrBins[i].max) return i;
+    return -1;
+  }
+
+  // Assumes the raster is in EPSG:4326 (degrees), as data/NBR.tif is.
+  const RasterLayer = L.GridLayer.extend({
+    createTile: function(coords){
+      const tile = L.DomUtil.create('canvas');
+      tile.width = tile.height = 256;
+      tile.style.imageRendering = 'pixelated';
+      this.paint(tile, coords);
+      return tile;
+    },
+    paint: function(tile, coords){
+      const ctx = tile.getContext('2d');
+      ctx.clearRect(0, 0, 256, 256);
+      const r = sharedGeoraster;
+      if(!r || !visibleBins.size) return;
+      const on = nbrBins.map(b => visibleBins.has(b.label));
+      const world = 256 * Math.pow(2, coords.z), rows = r.values[0], ph = Math.abs(r.pixelHeight);
+      const cols = new Int32Array(256);
+      for(let x = 0; x < 256; x++){
+        const lng = (coords.x * 256 + x + 0.5) / world * 360 - 180;
+        cols[x] = Math.floor((lng - r.xmin) / r.pixelWidth);
       }
-    });
-    layerByLabel[label] = layer;
-    return layer;
+      const img = ctx.createImageData(256, 256), d = img.data;
+      for(let y = 0; y < 256; y++){
+        const n = Math.PI * (1 - 2 * (coords.y * 256 + y + 0.5) / world);
+        const lat = Math.atan(Math.sinh(n)) * 180 / Math.PI;
+        const line = rows[Math.floor((r.ymax - lat) / ph)];
+        if(!line) continue;
+        for(let x = 0; x < 256; x++){
+          const c = cols[x];
+          if(c < 0 || c >= r.width) continue;
+          const val = line[c];
+          if(val === r.noDataValue) continue;
+          const i = binIndex(val);
+          if(i < 0 || !on[i]) continue;
+          const p = (y * 256 + x) * 4, k = binColors[i];
+          d[p] = k[0]; d[p+1] = k[1]; d[p+2] = k[2]; d[p+3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    },
+    repaint: function(){
+      for(const key in this._tiles) this.paint(this._tiles[key].el, this._tiles[key].coords);
+    }
+  });
+  const rasterLayer = new RasterLayer({
+    pane: 'rastersPane', opacity: currentOpacity,
+    bounds: [[44.5, 18.7], [46.3, 21.7]]
+  }).addTo(map);
+
+  // Several checkboxes changed at once cause a single repaint.
+  let repaintQueued = false;
+  function queueRepaint(){
+    if(repaintQueued) return;
+    repaintQueued = true;
+    requestAnimationFrame(() => { repaintQueued = false; rasterLayer.repaint(); });
   }
 
   async function loadGeoTiff(url){
-    const resp = await fetch(url);
-    const arrayBuffer = await resp.arrayBuffer();
-    sharedGeoraster = await parseGeoraster(arrayBuffer);
-    ensureRasterProjection(); // fire and forget; pixel math re-checks readiness
-    // Apply whatever the user already checked while this was loading.
-    pendingChecked.forEach(label=>{
-      const layer = getOrCreateLayer(label);
-      if(layer) layer.addTo(map);
-    });
-    pendingChecked.clear();
+    const box = document.getElementById('loading');
+    try {
+      const resp = await fetch(url);
+      if(!resp.ok) throw new Error('HTTP ' + resp.status);
+      const reader = resp.body.getReader(), parts = [];
+      let got = 0;
+      for(;;){
+        const { done, value } = await reader.read();
+        if(done) break;
+        parts.push(value); got += value.length;
+        box.textContent = 'Loading raster… ' + (got / 1048576).toFixed(1) + ' MB';
+      }
+      box.textContent = 'Preparing raster…';
+      sharedGeoraster = await parseGeoraster(await new Blob(parts).arrayBuffer());
+      ensureRasterProjection(); // fire and forget; pixel math re-checks readiness
+      queueRepaint();           // shows whatever was checked while loading
+      box.style.display = 'none';
+    } catch(err) {
+      box.textContent = 'The raster could not be loaded (' + err.message + ')';
+    }
   }
   loadGeoTiff("data/NBR.tif");
 
@@ -323,15 +377,8 @@ window.onerror = function(msg, src, line, col, err) {
   nbrContainer.querySelectorAll('input[type=checkbox]').forEach(cb=>{
     cb.addEventListener('change', function(){
       const label = this.getAttribute('data-label');
-      if(this.checked){
-        const layer = getOrCreateLayer(label);
-        if(layer) layer.addTo(map);
-        else pendingChecked.add(label); // raster not ready yet
-      } else {
-        pendingChecked.delete(label);
-        const layer = layerByLabel[label];
-        if(layer) map.removeLayer(layer);
-      }
+      if(this.checked) visibleBins.add(label); else visibleBins.delete(label);
+      queueRepaint();
     });
   });
 
@@ -355,31 +402,38 @@ window.onerror = function(msg, src, line, col, err) {
     nbrOpacityWrap.classList.toggle('collapsed');
   });
 
-  const hoverPopup = L.popup({closeButton:false, autoClose:false, className:'hover-popup', offset:L.point(10,-10)});
-  map.on('mousemove', e=>{
-    const r = sharedGeoraster;
-    if(!r || !rasterProjReady) return;
-    const p = toRasterXY(e.latlng.lng, e.latlng.lat);
-    if(!p) return;
-    const { xmin, ymax, pixelWidth, pixelHeight, height, width } = r;
-    const col = Math.floor((p[0] - xmin)/pixelWidth);
-    const row = Math.floor((ymax - p[1])/Math.abs(pixelHeight));
-    if(row<0||row>=height||col<0||col>=width) return;
-    const val = r.values[0][row][col];
-    if(val===null||val===r.noDataValue) return;
-    const bin = nbrBins.find(b=>val>=b.min && val<b.max);
-    if(bin && map.hasLayer(layerByLabel[bin.label])){
-      hoverPopup.setLatLng(e.latlng).setContent(`${val.toFixed(3)}<br>${bin.label}`);
-      if(!map.hasLayer(hoverPopup)) hoverPopup.addTo(map);
-    } else map.closePopup(hoverPopup);
+  // Value under the cursor: a light label moved once per frame.
+  const hoverBox = document.getElementById('hover-value');
+  let lastMove = null, hoverQueued = false;
+  function showHover(){
+    hoverQueued = false;
+    const r = sharedGeoraster, e = lastMove;
+    let text = '';
+    if(e && r && rasterProjReady){
+      const p = toRasterXY(e.latlng.lng, e.latlng.lat);
+      if(p){
+        const line = r.values[0][Math.floor((r.ymax - p[1]) / Math.abs(r.pixelHeight))];
+        const val = line && line[Math.floor((p[0] - r.xmin) / r.pixelWidth)];
+        if(val !== undefined && val !== r.noDataValue){
+          const bin = nbrBins[binIndex(val)];
+          if(bin && visibleBins.has(bin.label)) text = val.toFixed(3) + '<br>' + bin.label;
+        }
+      }
+    }
+    hoverBox.style.display = text ? 'block' : 'none';
+    if(!text) return;
+    hoverBox.innerHTML = text;
+    const m = e.originalEvent;
+    hoverBox.style.transform = `translate(${m.clientX}px, ${m.clientY}px) translate(-50%, calc(-100% - 14px))`;
+  }
+  map.on('mousemove mouseout', e => {
+    lastMove = e.type === 'mouseout' ? null : e;
+    if(!hoverQueued){ hoverQueued = true; requestAnimationFrame(showHover); }
   });
 
   document.getElementById('nbr-opacity').addEventListener('input', e=>{
     currentOpacity = parseFloat(e.target.value);
-    nbrBins.forEach(bin=>{
-      const layer = layerByLabel[bin.label];
-      if(layer) layer.setOpacity(currentOpacity);
-    });
+    rasterLayer.setOpacity(currentOpacity);
   });
 
   // Ray-casting point-in-polygon test. point = [lng,lat], poly = [[lng,lat], ...]
