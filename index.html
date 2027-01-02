@@ -92,6 +92,13 @@ function sredi(stavke){
     return {id,naziv,datum:d?`${+d[3]} ${'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')[d[2]-1]} ${d[1]}`:'',red:d?d[1]+d[2]+d[3]:'',url:put(f.name)+(f.type==='dir'?'/index.html':''),slika:slike[osnova]};
   }).sort((a,b)=>b.red.localeCompare(a.red)||a.naziv.localeCompare(b.naziv,'sr-Latn'));
 }
+function izPutanja(putanje){
+  const m=new Map();
+  for(const p of putanje){const d=p.slice('/mape/'.length).split('/');
+    if(d.length===1)m.set(d[0],{name:d[0],type:'file'});
+    else if(d.length===2&&d[1]==='index.html')m.set(d[0]+'/',{name:d[0],type:'dir'})}
+  return [...m.values()];
+}
 function crtaj(){
   const q=slug($('trazi').value), l=$('lista'), v=$('trazi').value.trim()?mape.filter(m=>slug(m.naziv).includes(q)):mape;
   l.replaceChildren(...v.map(m=>{
@@ -113,9 +120,10 @@ $('link').onclick=async()=>{let t='Copied';try{await navigator.clipboard.writeTe
 
 (async()=>{
   if(!user||!repo){$('poruka').textContent='Local preview. Maps appear once the site is on GitHub Pages.';return}
-  const kljuc='mape:'+user+'/'+repo; let podaci,greska='';
-  try{const o=await fetch(api,{cache:'no-cache'});if(!o.ok)throw o.status;podaci=await o.json();try{localStorage.setItem(kljuc,JSON.stringify(podaci.map(({name,type})=>({name,type}))))}catch{}}
-  catch(e){greska=e;try{if(e===404)localStorage.removeItem(kljuc);else podaci=JSON.parse(localStorage.getItem(kljuc))}catch{}}
+  let podaci,greska='';
+  // spisak.json pravi sam GitHub Pages pri svakoj objavi; GitHub API je samo rezerva.
+  try{const o=await fetch('spisak.json',{cache:'no-cache'});if(!o.ok)throw o.status;podaci=izPutanja(await o.json())}
+  catch{try{const o=await fetch(api);if(!o.ok)throw o.status;podaci=await o.json()}catch(e){greska=e}}
   if(podaci){mape=sredi(podaci);crtaj();ruta()}
   else $('poruka').textContent=greska===404?'No maps yet.':'The map list could not be loaded. Please try again in a few minutes.';
 })();

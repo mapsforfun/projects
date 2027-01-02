@@ -1,0 +1,3 @@
+---
+---
+[{% assign prvi = true %}{% for f in site.static_files %}{% assign pocetak = f.path | slice: 0, 6 %}{% if pocetak == "/mape/" %}{% unless prvi %},{% endunless %}{{ f.path | jsonify }}{% assign prvi = false %}{% endif %}{% endfor %}]
