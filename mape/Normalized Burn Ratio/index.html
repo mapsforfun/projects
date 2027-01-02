@@ -130,6 +130,22 @@ input:checked + .slider:before { transform: translateX(20px); }
   background: #007bff;
   color: white;
 }
+
+/* Phone: the legend opens from a button */
+#legend-button { display: none; }
+@media (max-width: 640px) {
+  #search-container { left: 54px; }
+  #search-input { width: 100%; box-sizing: border-box; height: 44px; font-size: 16px; }
+  #search-suggestions { top: 48px; box-sizing: border-box; }
+  #search-suggestions div { padding: 10px; }
+  #legend-button {
+    display: block; position: absolute; top: 62px; left: 54px; right: 10px; z-index: 1000; height: 44px;
+    border: 0; border-radius: 8px; background: white; color: #333; box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    font: 600 14px 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  }
+  .legend-panel { display: none; top: 114px; left: 54px; right: 10px; min-width: 0; max-height: calc(100% - 150px); box-sizing: border-box; }
+  .legend-panel.open { display: block; }
+}
 </style>
 </head>
 <body>
@@ -141,6 +157,7 @@ input:checked + .slider:before { transform: translateX(20px); }
   <div id="search-suggestions"></div>
 </div>
 
+<button id="legend-button" type="button" aria-expanded="false">Legend and layers</button>
 <div class="legend-panel">
   <!-- Google Base Maps -->
   <div class="legend-section">
@@ -196,7 +213,10 @@ window.onerror = function(msg, src, line, col, err) {
 };
 
 (function(){
-  const map = L.map('map');
+  // Phones get a lighter raster (2x2 pixel means) so the browser does not run out of memory.
+  const phone = matchMedia('(max-width: 640px), (pointer: coarse)').matches;
+  const narrow = matchMedia('(max-width: 640px)').matches;
+  const map = L.map('map', { zoomSnap: narrow ? 0.5 : 1 });
   const vojvodinaBounds = [[44.8, 18.8],[46.2, 21.2]];
   map.fitBounds(vojvodinaBounds);
 
@@ -363,7 +383,7 @@ window.onerror = function(msg, src, line, col, err) {
       box.textContent = 'The raster could not be loaded (' + err.message + ')';
     }
   }
-  loadGeoTiff("data/NBR.tif");
+  loadGeoTiff(phone ? "data/NBR_mobile.tif" : "data/NBR.tif");
 
   // Legend checkboxes are built right away - no need to wait on the raster.
   const nbrContainer = document.getElementById('nbr-legend');
@@ -390,6 +410,19 @@ window.onerror = function(msg, src, line, col, err) {
       cb.dispatchEvent(new Event('change'));
     });
   });
+
+  // On a narrow screen the legend is closed at first, so all classes start switched on.
+  const legendButton = document.getElementById('legend-button');
+  legendButton.addEventListener('click', () => {
+    const open = document.querySelector('.legend-panel').classList.toggle('open');
+    legendButton.textContent = open ? 'Close' : 'Legend and layers';
+    legendButton.setAttribute('aria-expanded', open);
+  });
+  if(narrow){
+    const all = document.getElementById('nbr-toggle-all');
+    all.checked = true;
+    all.dispatchEvent(new Event('change'));
+  }
 
   // Dropdown arrow: collapses/expands the NBR bin list + opacity slider.
   // Starts "dropped" (expanded), matching how it loads today.
@@ -426,7 +459,8 @@ window.onerror = function(msg, src, line, col, err) {
     const m = e.originalEvent;
     hoverBox.style.transform = `translate(${m.clientX}px, ${m.clientY}px) translate(-50%, calc(-100% - 14px))`;
   }
-  map.on('mousemove mouseout', e => {
+  map.on('movestart', () => { lastMove = null; hoverBox.style.display = 'none'; });
+  map.on('mousemove mouseout click', e => {
     lastMove = e.type === 'mouseout' ? null : e;
     if(!hoverQueued){ hoverQueued = true; requestAnimationFrame(showHover); }
   });
